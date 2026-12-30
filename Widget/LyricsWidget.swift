@@ -52,7 +52,7 @@ struct LyricsWidget: Widget {
         StaticConfiguration(kind: LyricsSnapshot.widgetKind, provider: LyricsProvider()) { entry in
             LyricsWidgetView(entry: entry)
         }
-        .supportedFamilies([.systemSmall])
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular])
         .configurationDisplayName("Lyrics")
         .description("Synced lyrics for the song playing on Spotify.")
     }
@@ -61,91 +61,70 @@ struct LyricsWidget: Widget {
 private struct LyricsWidgetView: View {
     @Environment(\.widgetRenderingMode) private var renderingMode
     @Environment(\.showsWidgetContainerBackground) private var showsBackground
+    @Environment(\.widgetFamily) private var family
     let entry: LyricsWidgetEntry
 
     private var fullColor: Bool { renderingMode == .fullColor && showsBackground }
-    private var secondaryStyle: AnyShapeStyle {
-        fullColor ? AnyShapeStyle(Color.white.opacity(0.65)) : AnyShapeStyle(.secondary)
-    }
+    private var theme: LyricsTheme { entry.snapshot?.theme ?? LyricsTheme() }
+    private var art: SongArt? { entry.snapshot?.art }
+    private var ink: Color { fullColor ? theme.inkColor(art) : .primary }
+    private var onLockScreen: Bool { family == .accessoryRectangular }
+    private var lineSize: CGFloat { (onLockScreen ? 15 : 20) * theme.scale }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 0)
-            if let snapshot = entry.snapshot, let line = entry.line {
-                if line.finished {
-                    Text("♪")
-                } else {
-                    if !line.isPlaying {
-                        Image(systemName: "pause.fill")
-                            .font(.caption)
-                            .accessibilityLabel("Paused")
-                    }
-                    if snapshot.lines.isEmpty {
-                        Text("No synced lyrics")
-                        Text(snapshot.title)
-                            .font(.system(size: 13))
-                            .foregroundStyle(secondaryStyle)
-                            .lineLimit(2)
-                    } else {
-                        ViewThatFits(in: .vertical) {
-                            VStack(spacing: 6) {
-                                currentLine(line.current)
-                                if !line.next.isEmpty {
-                                    Text(line.next)
-                                        .font(.system(size: 15, weight: .medium))
-                                        .foregroundStyle(fullColor
-                                            ? AnyShapeStyle(Color.white.opacity(0.7))
-                                            : AnyShapeStyle(.secondary))
-                                        .lineLimit(2)
-                                        .minimumScaleFactor(0.9)
-                                }
-                            }
-                            .fixedSize(horizontal: false, vertical: true)
-                            VStack(spacing: 4) {
-                                currentLine(line.current)
-                                if !line.next.isEmpty {
-                                    Text(line.next)
-                                        .font(.system(size: 13, weight: .medium))
-                                        .foregroundStyle(fullColor
-                                            ? AnyShapeStyle(Color.white.opacity(0.7))
-                                            : AnyShapeStyle(.secondary))
-                                        .lineLimit(2)
-                                        .minimumScaleFactor(0.9)
-                                }
-                            }
-                            .fixedSize(horizontal: false, vertical: true)
-                            currentLine(line.current)
-                                .fixedSize(horizontal: false, vertical: true)
-                            currentLine(line.current)
-                        }
-                    }
-                }
-            } else {
-                Text("Open Sing and tap Start")
+        HStack(spacing: 12) {
+            if family == .systemMedium, theme.showCover, entry.snapshot != nil { CoverView(art: art, side: 84) }
+            VStack(alignment: onLockScreen ? .leading : .center, spacing: 6) {
+                lyrics
             }
-            Spacer(minLength: 0)
-            if let line = entry.line, line.isPlaying, !line.finished,
-               let start = line.start, let end = line.end, start < end {
-                ProgressView(timerInterval: start...end, countsDown: false)
-                    .labelsHidden()
-                    .tint(fullColor ? .white : .primary)
-            }
+            .multilineTextAlignment(onLockScreen ? .leading : .center)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: onLockScreen ? .leading : .center)
         }
-        .font(.system(size: 20, weight: .semibold))
-        .lineLimit(5)
-        .minimumScaleFactor(0.75)
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .foregroundStyle(fullColor ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+        .foregroundStyle(ink)
         .containerBackground(for: .widget) {
-            Color.black
+            if onLockScreen { Color.clear } else { ThemeBackground(theme: theme, art: art) }
         }
     }
 
-    private func currentLine(_ text: String) -> some View {
-        Text(text.isEmpty ? "♪" : text)
-            .font(.system(size: 20, weight: .semibold))
-            .lineLimit(5)
-            .minimumScaleFactor(0.75)
+    @ViewBuilder private var lyrics: some View {
+        if let snapshot = entry.snapshot, let line = entry.line {
+            if line.finished {
+                Text("♪").font(theme.typeface.font(lineSize))
+            } else if snapshot.lines.isEmpty {
+                Text("No synced lyrics").font(theme.typeface.font(lineSize))
+                Text(snapshot.title).font(.caption).opacity(0.7).lineLimit(2)
+            } else {
+                ViewThatFits(in: .vertical) {
+                    VStack(alignment: onLockScreen ? .leading : .center, spacing: 4) {
+                        current(line)
+                        if theme.showNext, !line.next.isEmpty {
+                            Text(line.next)
+                                .font(theme.typeface.font(lineSize * 0.72, weight: .medium))
+                                .opacity(0.7)
+                                .lineLimit(onLockScreen ? 1 : 2)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    current(line)
+                }
+                if !onLockScreen {
+                    LiveVisualizer(style: theme.visualizer, seed: snapshot.title + line.current + line.next,
+                                   start: line.start, end: line.end, isPlaying: line.isPlaying,
+                                   ink: ink, bars: family == .systemSmall ? 22 : 32)
+                }
+            }
+        } else {
+            Text("Open Sing and tap Start").font(.system(size: onLockScreen ? 14 : 18, weight: .semibold))
+        }
+    }
+
+    private func current(_ line: LyricsSnapshot.Entry) -> some View {
+        HStack(spacing: 4) {
+            if !line.isPlaying { Image(systemName: "pause.fill").font(.caption).accessibilityLabel("Paused") }
+            Text(line.current.isEmpty ? "♪" : line.current)
+                .font(theme.typeface.font(lineSize))
+                .lineLimit(onLockScreen ? 2 : 5)
+                .minimumScaleFactor(0.6)
+        }
     }
 }

@@ -4,6 +4,7 @@ struct KaraokeLyrics: View {
     let content: KaraokeAttributes.ContentState
     let songID: String
     let statusMessage: String
+    let theme: LyricsTheme
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .largeTitle) private var lyricSize = 46
@@ -19,10 +20,12 @@ struct KaraokeLyrics: View {
         let text: String
     }
 
-    init(content: KaraokeAttributes.ContentState, songID: String, statusMessage: String) {
+    init(content: KaraokeAttributes.ContentState, songID: String, statusMessage: String,
+         theme: LyricsTheme = LyricsTheme()) {
         self.content = content
         self.songID = songID
         self.statusMessage = statusMessage
+        self.theme = theme
         _displayed = State(initialValue: content)
         _displayedSong = State(initialValue: songID)
         _lines = State(initialValue: [Line(id: 0, text: content.displayLine)]
@@ -66,9 +69,9 @@ struct KaraokeLyrics: View {
                                 : line.text
                             ScaledLyricLayout(scale: scale) {
                                 Text(text)
-                                    .font(.system(size: lyricSize * min(1, max(0.6, 60 / Double(max(1, text.count)))),
-                                                  weight: .bold))
-                                    .foregroundStyle(.white)
+                                    .font(theme.typeface.font(
+                                        lyricSize * theme.scale * min(1, max(0.6, 60 / Double(max(1, text.count))))))
+                                    .foregroundStyle(theme.inkColor(content.art))
                                     .textRenderer(LyricRenderer(progress: current ? progress : 0,
                                         enabled: Self.isLyric(text) && (!current || hasLyrics)))
                                     .fixedSize(horizontal: false, vertical: true)

@@ -23,6 +23,7 @@ final class SpotifyAuth: NSObject, ObservableObject {
 
     private override init() {
         super.init()
+        if DemoMode.isOn { state = .authorized }
         if SpotifyConfiguration.isValid(SpotifyConfiguration.clientID),
            KeychainHelper.load(key: refreshKey) != nil {
             state = .authorized

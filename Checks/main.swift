@@ -87,4 +87,26 @@ check(duplicates.count == 3 && duplicates[1].current == "C", "duplicate boundary
 let encoded = try JSONEncoder().encode(snapshot)
 check(try JSONDecoder().decode(LyricsSnapshot.self, from: encoded) == snapshot,
       "snapshot JSON round trip")
+
+// Live Activity state: worst-case text, a full thumbnail and a theme must stay under 4 KB.
+let art = SongArt(id: "0123456789012345678901", thumb: Data(repeating: 0xA7, count: 1500), accent: 0xFFFFFF)
+let quotes = String(repeating: "\"", count: 400)
+let full = LyricsState(title: quotes, artist: quotes, currentLine: quotes, nextLine: quotes,
+                       lineStart: sample, lineEnd: sample, isPlaying: true, art: art, theme: LyricsTheme())
+check(full.encodedSize <= LyricsState.byteLimit && full.art?.accent == 0xFFFFFF,
+      "worst-case state fits (\(full.encodedSize) bytes)")
+let usual = LyricsState(title: "Test song", artist: "Test artist",
+                        currentLine: String(repeating: "a lyric ", count: 8),
+                        nextLine: String(repeating: "a lyric ", count: 8),
+                        lineStart: sample, lineEnd: sample, isPlaying: true, art: art, theme: LyricsTheme())
+check(usual.art?.thumb != nil, "a usual line keeps its cover")
+let oldTheme = try JSONDecoder().decode(LyricsTheme.self,
+    from: Data(#"{"typeface":"futura","backdrop":"not-a-backdrop"}"#.utf8))
+check(oldTheme.typeface == .futura && oldTheme.backdrop == .cover && oldTheme.showCover,
+      "unknown theme values fall back to defaults")
+let oldState = Data(#"{"title":"T","artist":"A","currentLine":"c","nextLine":"n","isPlaying":true}"#.utf8)
+check(try JSONDecoder().decode(LyricsState.self, from: oldState).theme == nil, "version 1.0 state still decodes")
+check(BarLevels.make(seed: "x", count: 44) == BarLevels.make(seed: "x", count: 44) &&
+      BarLevels.make(seed: "x", count: 44) != BarLevels.make(seed: "y", count: 44) &&
+      BarLevels.make(seed: "x", count: 44).allSatisfy { (0...1).contains($0) }, "stable visualizer bars")
 print("Sing checks passed")

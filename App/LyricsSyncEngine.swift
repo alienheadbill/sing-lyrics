@@ -24,21 +24,58 @@ final class LyricsSyncEngine: ObservableObject {
         }
     }
 
+    @Published var theme = LyricsSyncEngine.savedTheme {
+        didSet {
+            guard theme != oldValue else { return }
+            UserDefaults.standard.set(try? JSONEncoder().encode(theme), forKey: Self.themeKey)
+            // A color picker changes many times a second; iOS throttles chatty Live Activities.
+            themeTask?.cancel()
+            themeTask = Task {
+                try? await Task.sleep(for: .seconds(0.4))
+                if !Task.isCancelled { render() }
+            }
+        }
+    }
+    @Published var stayAwake = UserDefaults.standard.bool(forKey: "stayAwake") {
+        didSet {
+            UserDefaults.standard.set(stayAwake, forKey: "stayAwake")
+            awake.set(stayAwake && isRunning)
+        }
+    }
+    @Published private(set) var art: SongArt?
+
+    static let shared = LyricsSyncEngine()
+    private static let themeKey = "lyricsTheme"
+    private static var savedTheme: LyricsTheme {
+        UserDefaults.standard.data(forKey: themeKey)
+            .flatMap { try? JSONDecoder().decode(LyricsTheme.self, from: $0) } ?? LyricsTheme()
+    }
+
     private let audio = BackgroundAudio()
+    private let awake = StayAwake()
+    private let log = SyncLog.shared
+    private var themeTask: Task<Void, Never>?
+    private var artTask: Task<Void, Never>?
+    private var pending: ActivityContent<Content>?
+    private var pump: Task<Void, Never>?
+    private var staleDate = Date.distantFuture
+    private var lastPoll = Date.distantPast
+    private var expectedPoll = Date.distantFuture
     private var activity: Activity<KaraokeAttributes>?
     private var monitor: Task<Void, Never>?
     private var pollTask: Task<Void, Never>?
     private var lyricsTask: Task<Void, Never>?
     private var lineTask: Task<Void, Never>?
-    private var updateTask: Task<Void, Never>?
     private var cache: [String: [LyricLine]] = [:]
     private var lastPublished: LyricsSnapshot?
     private var snapshotCleared = false
 
-    init() {
-        for orphan in Activity<KaraokeAttributes>.activities {
-            Task { await orphan.end(nil, dismissalPolicy: .immediate) }
-        }
+    private var isRunning: Bool {
+        if case .stopped = state { return false }
+        return true
+    }
+
+    private init() {
         if let until = SpotifyClient.retryAfter {
             state = .stopped(SpotifyError.limited(until).localizedDescription)
         }
@@ -58,32 +95,92 @@ final class LyricsSyncEngine: ObservableObject {
     }
 
     func start() {
-        guard case .stopped = state else { return }
+        guard !isRunning else { return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
             stop("Enable Live Activities for Sing in Settings.")
             return
         }
+        audio.start()
+        awake.set(stayAwake)
+        guard openActivity() else {
+            stop("Couldn't start the Live Activity. Open Sing and tap Start.")
+            return
+        }
+        log.add("Started")
+        state = .idle
+        render()
+        beginPolling()
+    }
+
+    // The Lock Screen button and Shortcuts land here, sometimes in a freshly launched app.
+    func refresh() async {
+        log.add("Refresh requested (audio \(audio.isRunning ? "on" : "off"), last check \(secondsSincePoll))")
+        let asked = Date()
+        if isRunning {
+            audio.ensureRunning()
+            // A new Live Activity also starts a new eight hours.
+            _ = openActivity()
+            push()
+            beginPolling()
+        } else {
+            start()
+        }
+        // iOS only keeps a woken app alive while the button's action runs, so wait for fresh data.
+        while isRunning, lastPoll < asked, Date().timeIntervalSince(asked) < 6 {
+            try? await Task.sleep(for: .seconds(0.2))
+        }
+        await pump?.value
+    }
+
+    // Called when the app comes to the front.
+    func resume() {
+        if isRunning {
+            audio.ensureRunning()
+            beginPolling()
+            push()
+        } else if !Activity<KaraokeAttributes>.activities.isEmpty {
+            log.add("Sing had been closed by iOS; picking up again")
+            start()
+        }
+    }
+
+    private var secondsSincePoll: String {
+        lastPoll == .distantPast ? "never" : "\(Int(Date().timeIntervalSince(lastPoll))) s ago"
+    }
+
+    private func openActivity() -> Bool {
+        let old = Activity<KaraokeAttributes>.activities
         do {
-            try audio.start { [weak self] in self?.stop("Audio interrupted. Tap Start again.") }
-            let initial = ActivityContent(state: Content(), staleDate: Date().addingTimeInterval(8 * 3600))
-            let live = try Activity.request(attributes: KaraokeAttributes(), content: initial)
+            let live = try Activity.request(attributes: KaraokeAttributes(),
+                                            content: ActivityContent(state: content, staleDate: nil))
+            monitor?.cancel()
+            pump?.cancel()
+            pump = nil
             activity = live
-            state = .idle
-            render()
+            for item in old { Task { await item.end(nil, dismissalPolicy: .immediate) } }
             monitor = Task {
                 for await update in live.activityStateUpdates {
                     guard !Task.isCancelled, activity?.id == live.id else { return }
-                    // ponytail: iOS ends a Live Activity after eight hours.
+                    // iOS ends a Live Activity after eight hours.
                     if update == .ended || update == .dismissed {
+                        log.add(update == .ended ? "Live Activity ended by iOS" : "Live Activity dismissed")
                         stop("Live Activity ended. Tap Start again.")
                         return
                     }
                 }
             }
-            pollTask = Task { await poll() }
+            return true
         } catch {
-            stop("Couldn't start audio or Live Activity.")
+            log.add("New Live Activity refused: \(error.localizedDescription)")
+            if activity == nil { activity = old.first }
+            return activity != nil
         }
+    }
+
+    private func beginPolling() {
+        pollTask?.cancel()
+        expectedPoll = .distantFuture
+        pollTask = Task { await poll() }
     }
 
     func stop(_ message: String = "Sing stopped. Tap Start to resume.") {
@@ -92,9 +189,15 @@ final class LyricsSyncEngine: ObservableObject {
         lyricsTask?.cancel()
         lyricsTask = nil
         lineTask?.cancel()
+        artTask?.cancel()
+        artTask = nil
+        pump?.cancel()
+        pump = nil
+        pending = nil
         audio.stop()
-        if let activity {
-            Task { await activity.end(nil, dismissalPolicy: .immediate) }
+        awake.set(false)
+        for item in Activity<KaraokeAttributes>.activities {
+            Task { await item.end(nil, dismissalPolicy: .immediate) }
         }
         activity = nil
         state = .stopped(message)
@@ -105,10 +208,14 @@ final class LyricsSyncEngine: ObservableObject {
     private func poll() async {
         while !Task.isCancelled {
             let start = Date()
+            let late = start.timeIntervalSince(expectedPoll)
+            if late > 20 { log.add("iOS suspended Sing for about \(Int(late)) s") }
+            audio.ensureRunning()
             var nextPoll = start.addingTimeInterval(15)
             do {
                 let track = try await SpotifyClient.fetchCurrentlyPlaying()
                 try Task.checkCancellation()
+                lastPoll = Date()
                 if let track {
                     accept(track)
                     let clock = track.clock
@@ -141,6 +248,8 @@ final class LyricsSyncEngine: ObservableObject {
                     pause(.unavailable(message))
                 }
             }
+            guard !Task.isCancelled else { return }
+            expectedPoll = nextPoll
             try? await Task.sleep(for: .seconds(max(0.1, nextPoll.timeIntervalSinceNow)))
         }
     }
@@ -164,9 +273,12 @@ final class LyricsSyncEngine: ObservableObject {
         } else {
             lyricsTask?.cancel()
             lyricsTask = nil
+            artTask?.cancel()
+            artTask = nil
             state = .track(track)
             render()
         }
+        loadArt(for: track)
         guard cache[track.id] == nil, lyricsTask == nil else { return }
         lyricsTask = Task {
             let lines = try? await LyricsClient.fetchLyrics(for: track)
@@ -179,12 +291,26 @@ final class LyricsSyncEngine: ObservableObject {
         }
     }
 
+    private func loadArt(for track: SpotifyTrack) {
+        guard art?.id != track.id, artTask == nil else { return }
+        art = nil
+        artTask = Task {
+            let made = await CoverArt.make(for: track)
+            guard !Task.isCancelled else { return }
+            artTask = nil
+            guard let made, case .track(let current) = state, current.id == made.id else { return }
+            art = made
+            render()
+        }
+    }
+
     private func render() {
         lineTask?.cancel()
         if case .track(let track) = state {
             let snapshot = LyricsSnapshot(title: track.name, artist: track.artist,
                                           lines: cache[track.id] ?? [], clock: track.clock,
-                                          delay: Double(delay) / 10)
+                                          delay: Double(delay) / 10,
+                                          art: currentArt, theme: theme)
             if snapshot != lastPublished {
                 lastPublished = nil
                 snapshotCleared = false
@@ -196,8 +322,8 @@ final class LyricsSyncEngine: ObservableObject {
         } else {
             clearSnapshot()
         }
-        guard let activity else { return }
-        var next = Content()
+        guard activity != nil else { return }
+        var next = Content(theme: theme)
         var stale = Date().addingTimeInterval(8 * 3600)
         if case .track(let track) = state {
             let clock = track.clock
@@ -205,9 +331,9 @@ final class LyricsSyncEngine: ObservableObject {
             next = Content(title: track.name, artist: track.artist,
                            currentLine: line?.current ?? "", nextLine: line?.next ?? "",
                            lineStart: line?.start, lineEnd: line?.end,
-                           isPlaying: clock.isPlaying)
+                           isPlaying: clock.isPlaying, art: currentArt, theme: theme)
             if clock.isPlaying {
-                stale = (line?.end ?? clock.date(at: clock.duration)).addingTimeInterval(30)
+                stale = (line?.end ?? clock.date(at: clock.duration)).addingTimeInterval(12)
             }
             if let wake = line?.wake {
                 lineTask = Task {
@@ -217,13 +343,27 @@ final class LyricsSyncEngine: ObservableObject {
             }
         }
 
+        staleDate = stale
         guard next != content else { return }
         content = next
-        let previous = updateTask
-        updateTask = Task {
-            await previous?.value
-            guard self.activity?.id == activity.id, content == next else { return }
-            await activity.update(ActivityContent(state: next, staleDate: stale))
+        push()
+    }
+
+    private var currentArt: SongArt? {
+        guard case .track(let track) = state, art?.id == track.id else { return nil }
+        return art
+    }
+
+    // Only the newest state matters. One slow update must not hold up a queue behind it.
+    private func push() {
+        pending = ActivityContent(state: content, staleDate: staleDate)
+        guard pump == nil, let activity else { return }
+        pump = Task {
+            while !Task.isCancelled, let next = pending {
+                pending = nil
+                await activity.update(next)
+            }
+            if !Task.isCancelled { pump = nil }
         }
     }
 

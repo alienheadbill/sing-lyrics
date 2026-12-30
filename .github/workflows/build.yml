@@ -2,7 +2,7 @@ name: Build iPhone app
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
     paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
 
@@ -14,10 +14,10 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Test lyric timing
-        run: swiftc Shared/Lyrics.swift Checks/main.swift -o "$RUNNER_TEMP/checks" && "$RUNNER_TEMP/checks"
+        run: swiftc Shared/Lyrics.swift Shared/LyricsTheme.swift Checks/main.swift -o "$RUNNER_TEMP/checks" && "$RUNNER_TEMP/checks"
 
       - name: Create Xcode project
         run: |
@@ -42,8 +42,38 @@ jobs:
           (cd dist && zip -qry Sing.ipa Payload)
           ls -lh dist/Sing.ipa
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: Sing-iPhone-app
           path: dist/Sing.ipa
           if-no-files-found: error
+
+  screenshots:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Create Xcode project
+        run: |
+          brew install xcodegen
+          echo "SING_BUNDLE_ID = com.singlyrics.app" > Local.xcconfig
+          xcodegen generate
+
+      - name: Run the demo in the iPhone simulator
+        run: |
+          set -o pipefail
+          device=$(xcrun simctl list devices available | grep -E 'iPhone 17 Pro \(' | head -1 | grep -oE '[0-9A-F-]{36}')
+          xcodebuild test -project Sing.xcodeproj -scheme Sing -destination "id=$device" \
+            -derivedDataPath build -resultBundlePath tour.xcresult CODE_SIGN_IDENTITY=- \
+            | grep -vE '^(    |$)'
+
+      - name: Collect screenshots
+        if: always()
+        run: xcrun xcresulttool export attachments --path tour.xcresult --output-path shots
+
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: screenshots
+          path: shots

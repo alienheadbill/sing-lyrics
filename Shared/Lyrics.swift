@@ -94,6 +94,8 @@ struct LyricsSnapshot: Codable, Equatable {
     let lines: [LyricLine]
     let clock: PlaybackClock
     let delay: TimeInterval
+    var art: SongArt? = nil
+    var theme: LyricsTheme? = nil
 
     struct Entry {
         let date: Date

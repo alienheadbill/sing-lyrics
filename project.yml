@@ -10,8 +10,8 @@ settings:
     SWIFT_VERSION: "5.0"
     CODE_SIGN_STYLE: Automatic
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "1.1"
+    CURRENT_PROJECT_VERSION: "2"
 targets:
   Sing:
     type: application
@@ -32,6 +32,8 @@ targets:
       path: Config/App-Info.plist
       properties:
         CFBundleDisplayName: Sing
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         SpotifyClientID: $(SPOTIFY_CLIENT_ID)
         SharedKeychainGroup: $(AppIdentifierPrefix)$(SING_BUNDLE_ID).shared
         CFBundleURLTypes:
@@ -39,14 +41,17 @@ targets:
             CFBundleURLSchemes:
               - sing-login
         NSSupportsLiveActivities: true
-        UIBackgroundModes: [audio]
+        NSSupportsLiveActivitiesFrequentUpdates: true
+        NSLocationWhenInUseUsageDescription: Only used if you turn on Stay-awake boost, to keep Lock Screen lyrics moving. Your location is never read or saved.
+        UIBackgroundModes: [audio, location]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
     dependencies:
       - target: SingWidget
         embed: true
-    scheme: {}
+    scheme:
+      testTargets: [SingUITests]
   SingWidget:
     type: app-extension
     platform: iOS
@@ -67,6 +72,18 @@ targets:
       path: Config/Widget-Info.plist
       properties:
         CFBundleDisplayName: Sing
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         SharedKeychainGroup: $(AppIdentifierPrefix)$(SING_BUNDLE_ID).shared
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  SingUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SING_BUNDLE_ID).uitests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: Sing

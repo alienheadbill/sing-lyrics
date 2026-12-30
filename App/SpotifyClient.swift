@@ -6,6 +6,7 @@ struct SpotifyTrack: Equatable {
     let artist: String
     let album: String
     let artworkURL: URL?
+    let coverURL: URL?
     let clock: PlaybackClock
 }
 
@@ -51,6 +52,7 @@ enum SpotifyClient {
     }
 
     static func fetchCurrentlyPlaying(retrying: Bool = false) async throws -> SpotifyTrack? {
+        if DemoMode.isOn { return DemoMode.track }
         let token = try await SpotifyAuth.shared.validAccessToken(forceRefresh: retrying)
         var request = URLRequest(url: URL(string: "https://api.spotify.com/v1/me/player/currently-playing")!,
                                  cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
@@ -94,6 +96,8 @@ enum SpotifyClient {
         return SpotifyTrack(
             id: id, name: item.name, artist: artist.name, album: album.name,
             artworkURL: album.images?.first.flatMap { URL(string: $0.url) },
+            coverURL: (album.images?.last { ($0.width ?? 0) >= 170 } ?? album.images?.first)
+                .flatMap { URL(string: $0.url) },
             clock: PlaybackClock(progress: Double(state.progress_ms ?? 0) / 1000,
                                  sampledAt: midpoint, isPlaying: state.is_playing,
                                  duration: Double(item.duration_ms) / 1000)

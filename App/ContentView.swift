@@ -4,7 +4,9 @@ struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @StateObject private var auth = SpotifyAuth.shared
-    @StateObject private var engine = LyricsSyncEngine()
+    @ObservedObject private var engine = LyricsSyncEngine.shared
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var customizing = false
     @AppStorage(SpotifyConfiguration.storageKey)
     private var clientID = SpotifyConfiguration.defaultClientID
     @State private var advancedExpanded = !SpotifyConfiguration.isValid(SpotifyConfiguration.clientID)
@@ -24,9 +26,12 @@ struct ContentView: View {
                         if case .track(let track) = engine.state {
                             trackRow(track)
                             KaraokeLyrics(content: engine.content, songID: track.id,
-                                          statusMessage: engine.statusMessage)
+                                          statusMessage: engine.statusMessage, theme: engine.theme)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .clipped()
+                            AppVisualizer(style: engine.theme.visualizer, seed: track.id,
+                                          isPlaying: track.clock.isPlaying,
+                                          ink: engine.theme.inkColor(engine.content.art))
                         } else {
                             emptyState
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -49,8 +54,15 @@ struct ContentView: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .background {
-            Color.black
-                .ignoresSafeArea()
+            if case .track = engine.state {
+                ThemeBackground(theme: engine.theme, art: engine.content.art).ignoresSafeArea()
+            } else {
+                Color.black.ignoresSafeArea()
+            }
+        }
+        .sheet(isPresented: $customizing) { CustomizeView(engine: engine) }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active, case .authorized = auth.state { engine.resume() }
         }
         .foregroundStyle(.white)
         .tint(.white)
@@ -245,6 +257,20 @@ struct ContentView: View {
 
             Spacer(minLength: 0)
 
+            Button { customizing = true } label: {
+                Image(systemName: "paintbrush.fill")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Customize")
+
+            Button { Task { await engine.refresh() } } label: {
+                Image(systemName: "arrow.clockwise")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Refresh lyrics")
+
             Button { engine.stop() } label: {
                 Image(systemName: "stop.fill")
                     .frame(width: 44, height: 44)
@@ -292,6 +318,10 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.bordered)
+            }
+            Button { customizing = true } label: {
+                Label("Customize", systemImage: "paintbrush.fill")
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
         }
         .padding(20)

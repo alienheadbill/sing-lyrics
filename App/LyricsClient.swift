@@ -7,6 +7,7 @@ enum LyricsClient {
     }
 
     static func fetchLyrics(for track: SpotifyTrack) async throws -> [LyricLine] {
+        if DemoMode.isOn { return DemoMode.lines }
         let duration = track.clock.duration
         let query = [
             URLQueryItem(name: "track_name", value: track.name),
