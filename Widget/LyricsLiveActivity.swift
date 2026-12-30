@@ -11,7 +11,7 @@ struct LyricsLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.bottom) {
-                    LyricsCard(state: context.state, stale: context.isStale)
+                    LyricsCard(state: context.state, stale: context.isStale, tight: true)
                 }
             } compactLeading: {
                 if context.state.art != nil, context.state.isPlaying {
@@ -42,6 +42,7 @@ private struct LockScreenView: View {
     var body: some View {
         LyricsCard(state: state, stale: stale, compact: family == .small)
             .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { ThemeBackground(theme: state.theme ?? LyricsTheme(), art: state.art) }
     }
 }

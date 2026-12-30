@@ -112,7 +112,7 @@ struct CustomizeView: View {
             } header: {
                 Text("If the Lock Screen freezes")
             } footer: {
-                Text("Tap ↻ on the Lock Screen first. If it still freezes often, try the boost: it uses rough location only to keep Sing awake, never reads or saves where you are, and uses more battery.")
+                Text("Tap ↻ on the Lock Screen first. iOS takes about two minutes to mark lyrics as stopped, but you can tap ↻ at any time. If it still freezes often, try the boost: it uses rough location only to keep Sing awake, never reads or saves where you are, and uses more battery.")
             }
             Section {
                 Button("Reset look") { engine.theme = LyricsTheme() }

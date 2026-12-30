@@ -52,6 +52,11 @@ final class ScreenshotTests: XCTestCase {
         sleep(4)
         XCTAssertTrue(refresh.waitForExistence(timeout: 5), "Live Activity is back after a refresh")
         shot("4-lock-after-refresh")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.035)).press(forDuration: 1.2)
+        sleep(1)
+        shot("4-dynamic-island")
     }
 
     // iOS killing the app is the worst freeze: the button has to bring it back.
@@ -69,10 +74,10 @@ final class ScreenshotTests: XCTestCase {
         showLockScreen()
         shot("7-lock-themed")
         app.terminate()
-        XCTAssertTrue(stopped.waitForExistence(timeout: 90), "A frozen Live Activity says so")
+        XCTAssertTrue(stopped.waitForExistence(timeout: 170), "A frozen Live Activity says so")
         shot("8-lock-stopped")
         if stopped.exists { stopped.tap() } else { refresh.tap() }
-        sleep(6)
+        sleep(15)
         shot("9-lock-revived")
         XCTAssertTrue(refresh.waitForExistence(timeout: 5) && !stopped.exists, "Refresh revives a killed app")
         sleep(25)

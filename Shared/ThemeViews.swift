@@ -200,6 +200,7 @@ struct LyricsCard: View {
     let state: LyricsState
     var stale = false
     var compact = false
+    var tight = false // The Dynamic Island has less height than the Lock Screen's 160 points.
 
     private var theme: LyricsTheme { state.theme ?? LyricsTheme() }
     private var ink: Color { theme.inkColor(state.art) }
@@ -215,18 +216,14 @@ struct LyricsCard: View {
                             .foregroundStyle(ink.opacity(0.7))
                             .lineLimit(1)
                     }
-                    ViewThatFits(in: .vertical) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            current
-                            if theme.showNext, !state.nextLine.isEmpty, !stale {
-                                Text(state.nextLine)
-                                    .font(theme.typeface.font(14 * theme.scale, weight: .medium))
-                                    .foregroundStyle(ink.opacity(0.65))
-                                    .lineLimit(1)
-                            }
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        current
+                    // No ViewThatFits here: iOS measured one choice and drew the other, which
+                    // dropped the next line and left strips around the card.
+                    current.layoutPriority(1)
+                    if theme.showNext, !tight, !state.nextLine.isEmpty, !stale {
+                        Text(state.nextLine)
+                            .font(theme.typeface.font(14 * theme.scale, weight: .medium))
+                            .foregroundStyle(ink.opacity(0.65))
+                            .lineLimit(1)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -267,7 +264,7 @@ struct LyricsCard: View {
             if !state.isPlaying { Image(systemName: "pause.fill").font(.caption) }
             Text(state.displayLine)
                 .font(theme.typeface.font(19 * theme.scale))
-                .lineLimit(3)
+                .lineLimit(2)
                 .minimumScaleFactor(0.6)
         }
         .foregroundStyle(ink)

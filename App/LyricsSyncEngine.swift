@@ -333,7 +333,7 @@ final class LyricsSyncEngine: ObservableObject {
                            lineStart: line?.start, lineEnd: line?.end,
                            isPlaying: clock.isPlaying, art: currentArt, theme: theme)
             if clock.isPlaying {
-                stale = (line?.end ?? clock.date(at: clock.duration)).addingTimeInterval(12)
+                stale = (line?.end ?? clock.date(at: clock.duration)).addingTimeInterval(12) // iOS waits at least two minutes.
             }
             if let wake = line?.wake {
                 lineTask = Task {
