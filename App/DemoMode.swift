@@ -2,7 +2,16 @@ import UIKit
 
 // `-SingDemo` runs the app with an invented song, for screenshots and tests without Spotify.
 enum DemoMode {
-    static let isOn = ProcessInfo.processInfo.arguments.contains("-SingDemo")
+    static let isOn: Bool = {
+        let asked = ProcessInfo.processInfo.arguments.contains("-SingDemo")
+        #if DEBUG
+        // The Lock Screen button relaunches the app without arguments.
+        if asked { UserDefaults.standard.set(true, forKey: "demoMode") }
+        return UserDefaults.standard.bool(forKey: "demoMode")
+        #else
+        return asked
+        #endif
+    }()
     private static let started = Date()
 
     static var track: SpotifyTrack {

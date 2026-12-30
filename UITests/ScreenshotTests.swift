@@ -17,61 +17,66 @@ final class ScreenshotTests: XCTestCase {
         sleep(2)
     }
 
-    @MainActor
-    func testTour() {
-        continueAfterFailure = true
+    // The app picks a song up again by itself when a Live Activity is still showing.
+    private func launchPlaying() {
         app.launchArguments = ["-SingDemo"]
         app.launch()
-        shot("1-start")
-        app.buttons["Start"].tap()
-        XCTAssertTrue(app.buttons["Customize"].waitForExistence(timeout: 10))
+        if app.buttons["Start"].waitForExistence(timeout: 4) { app.buttons["Start"].tap() }
+        XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 10))
         sleep(3)
-        shot("2-lyrics")
+    }
 
-        app.buttons["Customize"].tap()
-        XCTAssertTrue(app.buttons["Rounded"].waitForExistence(timeout: 5))
-        shot("3-customize")
-        app.swipeUp()
-        sleep(1)
-        shot("4-customize-more")
-        app.buttons["Done"].tap()
-
+    private func showLockScreen() {
         pressLock()
         pressLock()
-        shot("5-lock-album")
-        for title in ["Always Allow", "Allow"] where springboard.buttons[title].exists {
-            springboard.buttons[title].tap()
-        }
-        let refresh = springboard.buttons["Refresh lyrics"].firstMatch
+        let allow = springboard.buttons["Allow"]
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        let always = springboard.buttons["Always Allow"]
+        if always.waitForExistence(timeout: 2) { always.tap() }
+        sleep(2)
+    }
+
+    private var refresh: XCUIElement { springboard.buttons["Refresh lyrics"].firstMatch }
+    private var stopped: XCUIElement { springboard.buttons["Lyrics stopped. Refresh lyrics"].firstMatch }
+
+    @MainActor
+    func testLockScreen() {
+        launchPlaying()
+        shot("1-lyrics")
+        showLockScreen()
         XCTAssertTrue(refresh.waitForExistence(timeout: 5), "Refresh button is on the Lock Screen")
+        shot("2-lock")
         sleep(6)
-        shot("6-lock-later")
+        shot("3-lock-next-line")
         refresh.tap()
-        sleep(3)
-        XCTAssertTrue(springboard.buttons["Refresh lyrics"].firstMatch.waitForExistence(timeout: 5),
-                      "Live Activity is back after a refresh")
-        shot("7-lock-after-refresh")
+        sleep(4)
+        XCTAssertTrue(refresh.waitForExistence(timeout: 5), "Live Activity is back after a refresh")
+        shot("4-lock-after-refresh")
     }
 
     // iOS killing the app is the worst freeze: the button has to bring it back.
     @MainActor
     func testRefreshAfterKill() {
-        app.launchArguments = ["-SingDemo"]
-        app.launch()
-        app.buttons["Start"].tap()
-        XCTAssertTrue(app.buttons["Customize"].waitForExistence(timeout: 10))
-        app.buttons["Customize"].tap()
-        for name in ["Marker", "Sunset"] {
-            let button = app.buttons[name]
-            for _ in 0..<4 where !button.isHittable { app.scrollViews.firstMatch.swipeLeft() }
-            if button.isHittable { button.tap() }
-        }
+        launchPlaying()
+        app.buttons["Customize"].firstMatch.tap()
+        for name in ["Futura", "Sunset"] { app.buttons[name].tap() }
         sleep(1)
-        shot("8-customize-changed")
+        shot("5-customize")
+        app.collectionViews.firstMatch.swipeUp()
+        sleep(1)
+        shot("6-customize-more")
+        app.buttons["Done"].tap()
+        showLockScreen()
+        shot("7-lock-themed")
         app.terminate()
-        pressLock()
-        pressLock()
-        sleep(20)
-        shot("9-lock-frozen")
+        XCTAssertTrue(stopped.waitForExistence(timeout: 90), "A frozen Live Activity says so")
+        shot("8-lock-stopped")
+        if stopped.exists { stopped.tap() } else { refresh.tap() }
+        sleep(6)
+        shot("9-lock-revived")
+        XCTAssertTrue(refresh.waitForExistence(timeout: 5) && !stopped.exists, "Refresh revives a killed app")
+        sleep(25)
+        shot("10-lock-still-running")
+        XCTAssertFalse(stopped.exists, "Lyrics keep moving after the refresh")
     }
 }

@@ -170,7 +170,12 @@ struct LiveVisualizer: View {
         case .waveform:
             let shape = Bars(levels: BarLevels.make(seed: seed, count: bars))
             shape.fill(ink.opacity(0.28))
-                .overlay { progress.scaleEffect(x: 1, y: 12).mask(shape) }
+                .overlay {
+                    // Fill the row first, or the mask shrinks to the thin bar's own height.
+                    progress.scaleEffect(x: 1, y: 12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .mask(shape)
+                }
                 .frame(height: 22)
         case .equalizer:
             Bars(levels: BarLevels.make(seed: seed, count: bars).map { isPlaying ? $0 : 0.12 })
@@ -246,7 +251,7 @@ struct LyricsCard: View {
                         .background(ink.opacity(0.18), in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Refresh lyrics")
+                .accessibilityLabel("Lyrics stopped. Refresh lyrics")
             } else if state.lineStart != nil {
                 LiveVisualizer(style: compact ? .line : theme.visualizer,
                                seed: state.title + state.currentLine + state.nextLine,
