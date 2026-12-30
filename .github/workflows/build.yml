@@ -1,0 +1,49 @@
+name: Build iPhone app
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test lyric timing
+        run: swiftc Shared/Lyrics.swift Checks/main.swift -o "$RUNNER_TEMP/checks" && "$RUNNER_TEMP/checks"
+
+      - name: Create Xcode project
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+          echo "SING_BUNDLE_ID = com.singlyrics.app" > Local.xcconfig
+          xcodegen generate
+
+      - name: Build without signing
+        run: |
+          set -o pipefail
+          xcodebuild build -project Sing.xcodeproj -scheme Sing -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+
+      - name: Package Sing.ipa
+        run: |
+          app=build/Build/Products/Release-iphoneos/Sing.app
+          test -d "$app/PlugIns/SingWidget.appex"
+          mkdir -p dist/Payload
+          cp -R "$app" dist/Payload/
+          (cd dist && zip -qry Sing.ipa Payload)
+          ls -lh dist/Sing.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sing-iPhone-app
+          path: dist/Sing.ipa
+          if-no-files-found: error
