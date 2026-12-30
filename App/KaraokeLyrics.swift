@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct KaraokeLyrics: View {
+    @AppStorage("lyrics.palette") private var palette = LyricsPalette.classic
+    @AppStorage("lyrics.typeface") private var typeface = LyricsTypeface.standard
     let content: KaraokeAttributes.ContentState
     let songID: String
     let statusMessage: String
@@ -67,8 +69,8 @@ struct KaraokeLyrics: View {
                             ScaledLyricLayout(scale: scale) {
                                 Text(text)
                                     .font(.system(size: lyricSize * min(1, max(0.6, 60 / Double(max(1, text.count)))),
-                                                  weight: .bold))
-                                    .foregroundStyle(.white)
+                                                  weight: .bold, design: typeface.design))
+                                    .foregroundStyle(current ? palette.ink : Color.white)
                                     .textRenderer(LyricRenderer(progress: current ? progress : 0,
                                         enabled: Self.isLyric(text) && (!current || hasLyrics)))
                                     .fixedSize(horizontal: false, vertical: true)

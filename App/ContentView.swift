@@ -3,6 +3,9 @@ import SwiftUI
 struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @AppStorage("lyrics.palette") private var palette = LyricsPalette.classic
+    @AppStorage("lyrics.typeface") private var typeface = LyricsTypeface.standard
+    @State private var editingAppearance = false
     @StateObject private var auth = SpotifyAuth.shared
     @StateObject private var engine = LyricsSyncEngine()
     @AppStorage(SpotifyConfiguration.storageKey)
@@ -49,16 +52,73 @@ struct ContentView: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .background {
-            Color.black
+            palette.background
                 .ignoresSafeArea()
         }
         .foregroundStyle(.white)
         .tint(.white)
         .preferredColorScheme(.dark)
+        .sheet(isPresented: $editingAppearance) {
+            NavigationStack {
+                Form {
+                    Section("Preview") {
+                        VStack(spacing: 12) {
+                            Text("Current line")
+                                .font(.system(.largeTitle, design: typeface.design, weight: .bold))
+                                .foregroundStyle(palette.ink)
+                            Text("Next line")
+                                .font(.system(.title2, design: typeface.design, weight: .bold))
+                                .foregroundStyle(.white.opacity(0.38))
+                        }
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 36)
+                        .listRowBackground(palette.background)
+                    }
+                    Section("Theme") {
+                        Picker("Colors", selection: $palette) {
+                            ForEach(LyricsPalette.allCases, id: \.self) { option in
+                                Label {
+                                    Text(option.rawValue.capitalized)
+                                } icon: {
+                                    Circle().fill(option.ink).frame(width: 16, height: 16)
+                                }.tag(option)
+                            }
+                        }
+                        .pickerStyle(.inline)
+                        .labelsHidden()
+                        Picker("Typeface", selection: $typeface) {
+                            ForEach(LyricsTypeface.allCases, id: \.self) { option in
+                                Text(option.rawValue.capitalized)
+                                    .font(.system(.body, design: option.design))
+                                    .tag(option)
+                            }
+                        }
+                    }
+                    Button("Restore defaults") {
+                        palette = .classic
+                        typeface = .standard
+                    }
+                }
+                .navigationTitle("Lyrics appearance")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { editingAppearance = false }
+                    }
+                }
+            }
+            .preferredColorScheme(.dark)
+        }
     }
 
     private func playbackStatus(_ track: SpotifyTrack) -> some View {
-        Text(track.clock.isPlaying ? "Playing" : "Paused")
+        Button { editingAppearance = true } label: {
+            Label(track.clock.isPlaying ? "Playing" : "Paused", systemImage: "paintpalette")
+                .frame(minHeight: 44)
+        }
+        .accessibilityLabel("Lyrics appearance")
+        .accessibilityValue(track.clock.isPlaying ? "Playing" : "Paused")
             .font(.caption.weight(.medium))
             .foregroundStyle(.white.opacity(0.65))
             .padding(.horizontal, 12)
@@ -261,6 +321,10 @@ struct ContentView: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 16) {
+            Button { editingAppearance = true } label: {
+                Label("Lyrics appearance", systemImage: "paintpalette")
+                    .frame(minHeight: 44)
+            }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 16) {
                     delayLabel
@@ -295,5 +359,42 @@ struct ContentView: View {
             }
         }
         .padding(20)
+    }
+}
+
+enum LyricsPalette: String, CaseIterable {
+    case classic, aurora, sunset, violet
+
+    var ink: Color {
+        switch self {
+        case .classic: return .white
+        case .aurora: return Color(red: 0.55, green: 1, blue: 0.86)
+        case .sunset: return Color(red: 1, green: 0.82, blue: 0.63)
+        case .violet: return Color(red: 0.88, green: 0.78, blue: 1)
+        }
+    }
+
+    var background: LinearGradient {
+        let top: Color
+        switch self {
+        case .classic: top = .black
+        case .aurora: top = Color(red: 0.02, green: 0.24, blue: 0.25)
+        case .sunset: top = Color(red: 0.35, green: 0.10, blue: 0.15)
+        case .violet: top = Color(red: 0.20, green: 0.10, blue: 0.38)
+        }
+        return LinearGradient(colors: [top, .black], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
+enum LyricsTypeface: String, CaseIterable {
+    case standard, rounded, serif, monospaced
+
+    var design: Font.Design {
+        switch self {
+        case .standard: return .default
+        case .rounded: return .rounded
+        case .serif: return .serif
+        case .monospaced: return .monospaced
+        }
     }
 }
